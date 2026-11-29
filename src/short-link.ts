@@ -1,6 +1,6 @@
-import { RuntimeError } from "./errors.js";
+import { QURLError } from "./errors.js";
 const PREFIX = "s1.";
-const MAX_LINK_BYTES = 8192;
+const MAX_LINK_LENGTH = 8192;
 const RESOLVE_TIMEOUT_MS = 15000;
 
 /** Pinned endpoints, independent of the URL supplied by a sender. */
@@ -12,13 +12,19 @@ export interface ShortLinkOptions {
   readonly signal?: AbortSignal;
 }
 
-export class ShortLinkError extends RuntimeError {
+export class ShortLinkError extends QURLError {
   constructor() {
-    super("Short link could not be verified");
+    super({
+      status: 0,
+      code: "short_link_error",
+      title: "Short Link Error",
+      detail: "Short link could not be verified",
+    });
     this.name = "ShortLinkError";
   }
 }
 
+// Reserve declared versions so unsupported short credentials fail closed.
 export function isShortLink(link: string): boolean {
   return link.includes("#") && /^s[0-9]+\./.test(link.slice(link.indexOf("#") + 1));
 }
@@ -69,7 +75,7 @@ export async function resolveShortLink(
     if (!link.startsWith(prefix)) throw new ShortLinkError();
     const fingerprint = link.slice(prefix.length);
     if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(fingerprint)) throw new ShortLinkError();
-    const response = await (options.fetch ?? globalThis.fetch)(endpoint, {
+    const response = await (options.fetch ?? globalThis.fetch).call(globalThis, endpoint, {
       method: "POST",
       redirect: "error",
       credentials: "omit",
@@ -81,7 +87,10 @@ export async function resolveShortLink(
         ? AbortSignal.any([options.signal, AbortSignal.timeout(RESOLVE_TIMEOUT_MS)])
         : AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
     });
-    if (response.status !== 200 || !response.body) throw new ShortLinkError();
+    if (response.status !== 200 || !response.body) {
+      await response.body?.cancel();
+      throw new ShortLinkError();
+    }
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -90,7 +99,7 @@ export async function resolveShortLink(
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > MAX_LINK_BYTES * 2) throw new ShortLinkError();
+        if (size > MAX_LINK_LENGTH * 2) throw new ShortLinkError();
         chunks.push(value);
       }
     } finally {
@@ -106,7 +115,7 @@ export async function resolveShortLink(
       ?.data?.qurl_link;
     if (
       typeof original !== "string" ||
-      original.length > MAX_LINK_BYTES ||
+      original.length > MAX_LINK_LENGTH ||
       !original.startsWith(origin + "/#qv2t1.") ||
       (await shortLinkFingerprint(original)) !== fingerprint
     )

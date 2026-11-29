@@ -100,3 +100,12 @@ it("validates shortenLink input and rejects a wrong server commitment", async ()
   expect(fetch).not.toHaveBeenCalled();
   await expect(client.shortenLink(original)).rejects.toBeInstanceOf(ShortLinkError);
 });
+
+it("cancels an unavailable response body", async () => {
+  const cancel = vi.fn();
+  const response = new Response(new ReadableStream({ cancel }), { status: 503 });
+  await expect(resolveShortLink(short, { fetch: async () => response })).rejects.toMatchObject({
+    code: "short_link_error",
+  });
+  expect(cancel).toHaveBeenCalledOnce();
+});
