@@ -215,6 +215,24 @@ NHP admission, sibling-path denial, and direct-origin denial.
 and portal minting use it with no public-key or private-ID fallback. The SDK
 checks that the returned public key matches the CRID.
 
+For a resource receipt held by your integration, use the same identity check
+without making an HTTP request:
+
+```ts
+import { verifyResourceIdentity } from "@layervai/qurl";
+
+await verifyResourceIdentity(
+  { resource_id: receipt.resource_id, crid: receipt.crid },
+  "publish recovery",
+);
+// If you already hold the expected CRID, pass it as the third argument.
+```
+
+The check validates canonical P-256 SPKI and the key/CRID binding. Check the
+receipt's provenance, ownership and lifecycle fields separately before recovery
+or cleanup. Invalid identity fields or binding throw `QURLError` with code
+`unexpected_response`; unavailable Web Crypto throws `RuntimeError`.
+
 `resource.resourcePublicKey`, `resource.connectorRoutingId`, and
 `resource.knockResourceId` are three distinct server-issued values for verification, reverse routing, and NHP admission. Consume each verbatim; never
 derive or substitute one for another. Use `getConnectorResource(crid)`
@@ -653,7 +671,7 @@ verify each renewal. Never log the qURL, ACK body, request cookies, or request
 headers.
 
 A cold `start()` failure leaves health at `degraded`. Catch `PortalBusyError`
-for an authenticated COOKIE busy response and `PortalInvalidReplyError` for a
+for an authenticated COOKIE busy response on the explicit relay transport and `PortalInvalidReplyError` for a
 malformed authenticated reply. An open deadline throws `PortalOpenTimeoutError`.
 The thrown typed error is the cold-start
 diagnostic; health does not expose its message or secret values.
@@ -661,9 +679,15 @@ diagnostic; health does not expose its message or secret values.
 Local qv2 verification checks the signed bytes, trust, and clock-free claim
 ordering. As in the Go SDK, it does not compare `nbf` or `exp` with the local
 clock. The authenticated NHP open is the authoritative live validity check.
-The opener also follows the Go NHP COOKIE rule: an authenticated COOKIE is
-a busy result and does not use ACK counter correlation or local clock skew
-checks. Replaying it can only force another busy result; it cannot grant access.
+Native opening completes one authenticated COOKIE challenge with a fresh RKN.
+The strict challenge body must contain only `trxId` and a canonical 32-byte
+base64 cookie; `trxId` must match the original KNK counter. The RKN keeps the
+same verified resource, claims and session secret, uses application header 8,
+and has fresh message randomness and timestamp. It re-resolves the pinned cell
+within the original opening deadline. Only a matching-counter ACK completes
+proof; a second COOKIE or invalid reply fails closed without another flight.
+The COOKIE outer counter is not used for correlation. Relay COOKIE responses
+retain the existing busy result.
 
 ## REST-Shaped API (Compatibility)
 
@@ -1247,3 +1271,33 @@ A `409` retains `QURLError.status` and the `already_exists` or
 `idempotency_conflict` code. A `503 service_unavailable` retains `retryAfter`;
 wait and retry with the same request key and body. `503 bindings_disabled`
 requires a fallback flow. Ordinary retries cannot enable the feature.
+
+### Short access links
+
+`await client.shortenLink(fullLink)` creates a shorter form of an access link
+owned by the authenticated client. It checks the returned SHA-256 fingerprint
+locally. Existing issuing methods still return full links for older clients.
+
+The Node `createPortalOpener` accepts both full links and
+`https://qurl.link/#s1.<fingerprint>` short links. It resolves a short link through
+the fixed production API, checks the hash of the exact original URL bytes, then
+runs normal issuer, resource identity and admission verification. A hash match
+alone does not grant access. Use `shortLinks: { linkOrigin, resolverURL }` for a
+separately configured environment; endpoints never come from a received link.
+
+Short links require a network lookup. The low-level `resolveShortLink` export
+only checks the fingerprint; use the verifying opener to request access. Keep
+both link forms and fingerprints out of logs. The legacy API-based
+`client.enterPortal` does not replace the Node verifying opener.
+
+Hosts without global Fetch must provide `shortLinks.fetch`. Resolver requests
+do not reuse the protected-content fetch, which may carry resource credentials.
+A resolved original is retained in memory after successful verification, so
+renewals need no further resolver lookup. It is cleared when the opener closes;
+normal signature and access checks still run on every open.
+
+Short-link errors carry a safe `reason`: `invalid`, `not_found`, `mismatch`, or
+`unavailable`. Only `unavailable` indicates a retryable resolver failure. The
+Node opener exposes this error as the cause of `PortalVerificationError`; it
+never retains transport errors or response bodies. Caller abort reasons remain
+unchanged. Resolver options are copied at opener construction.

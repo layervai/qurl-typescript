@@ -1,3 +1,4 @@
+import { shortLinkFingerprint, ShortLinkError } from "./short-link.js";
 import type {
   AccessCode,
   AccessCodeListOutput,
@@ -1377,6 +1378,36 @@ export class QURLClient {
       openSeconds: resolved.access_grant?.expires_in ?? 0,
       resourcePublicKey: resolved.resource_id,
     });
+  }
+
+  /** Shorten an existing access link you own. Does not request access. */
+  async shortenLink(qurlLink: string, options?: RequestOptions): Promise<string> {
+    let origin: string;
+    try {
+      const url = new URL(qurlLink);
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        url.pathname !== "/" ||
+        url.search ||
+        !qurlLink.startsWith(url.origin + "/#qv2t1.") ||
+        qurlLink.length > 8192
+      )
+        throw clientValidationError("shortenLink requires an original signed access link");
+      origin = url.origin;
+    } catch {
+      throw clientValidationError("shortenLink requires an original signed access link");
+    }
+    const result = await this.request<{ qurl_link: string }>(
+      "POST",
+      "/v1/short-links",
+      { qurl_link: qurlLink },
+      options,
+    );
+    const expected = origin + "/#s1." + (await shortLinkFingerprint(qurlLink));
+    if (result?.qurl_link !== expected) throw new ShortLinkError("mismatch");
+    return result.qurl_link;
   }
 
   // --- Public API ---

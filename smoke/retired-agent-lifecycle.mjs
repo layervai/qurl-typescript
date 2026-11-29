@@ -43,12 +43,14 @@ const expectedRuntimeExports = [
   "RuntimeError",
   "ServerError",
   "ShareLink",
+  "ShortLinkError",
   "TimeoutError",
   "VERSION",
   "ValidationError",
   "createError",
   "getResponseMetadata",
   "isApiKeyRequestScope",
+  "verifyResourceIdentity",
 ].sort();
 
 for (const [format, namespace] of [

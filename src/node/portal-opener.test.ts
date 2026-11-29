@@ -1,3 +1,4 @@
+import { NativeReplyError } from "./native-udp.js";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -404,12 +405,17 @@ describe("native portal opener", () => {
           cellKey: Buffer;
           deviceKey: Buffer;
           body: Record<string, unknown>;
+          reknockBody: Record<string, unknown>;
         }
       | undefined;
-    const knock = vi.fn(async (cell, deviceKey: Uint8Array, body: Uint8Array) => {
+    const knock = vi.fn(async (cell, deviceKey: Uint8Array, body: Uint8Array, options) => {
       observed = {
         cellKey: Buffer.from(cell.serverPublicKey),
         deviceKey: Buffer.from(deviceKey),
+        reknockBody: JSON.parse(Buffer.from(options.reknockBody).toString("utf8")) as Record<
+          string,
+          unknown
+        >,
         body: JSON.parse(Buffer.from(body).toString("utf8")) as Record<string, unknown>,
       };
       return ack();
@@ -459,7 +465,31 @@ describe("native portal opener", () => {
           qurl_issuer_sig_b64: signatureB64,
         },
       });
+      expect(observed!.reknockBody).toEqual({ ...observed!.body, headerType: 8 });
       expect(opener.health()).toMatchObject({ state: "ready", ready: true });
+    } finally {
+      await opener.close();
+    }
+  });
+
+  it("keeps native proof rejection typed for portal callers", async () => {
+    const opener = createPortalOpenerWithRuntime(
+      { qurl: matched.qurl, deployment: deployment() },
+      {
+        knock: vi.fn(async () => {
+          throw new NativeReplyError("invalid cookie");
+        }),
+        fetch,
+        nowNanos: () => 1_000_000_000n,
+        nowEpochMs: () => 1_000,
+        setTimer: setTimeout,
+        clearTimer: clearTimeout,
+        setDeadlineTimer: setTimeout,
+        clearDeadlineTimer: clearTimeout,
+      },
+    );
+    try {
+      await expect(opener.start()).rejects.toBeInstanceOf(PortalInvalidReplyError);
     } finally {
       await opener.close();
     }
@@ -2087,4 +2117,87 @@ it("opens and renews with an independently held matching CRID", async () => {
   } finally {
     await opener.close();
   }
+});
+
+describe("verified short-link opening", () => {
+  async function short(original = matched.qurl) {
+    const { shortLinkFingerprint } = await import("../short-link.js");
+    return "https://qurl.link/#s1." + (await shortLinkFingerprint(original));
+  }
+
+  it("retains verified original bytes for renewal during resolver outage", async () => {
+    const resolve = vi.fn(async () => Response.json({ data: { qurl_link: matched.qurl } }));
+    const f = fixture(undefined, { qurl: await short(), shortLinks: { fetch: resolve } });
+    f.knock.mockImplementation(async () => ack(10));
+    try {
+      await f.opener.start();
+      resolve.mockRejectedValue(new Error("resolver offline"));
+      f.setNow(6_000_000_000n);
+      f.timers.shift()!();
+      await new Promise((done) => setImmediate(done));
+      expect(f.knock).toHaveBeenCalledTimes(2);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(f.opener.health().ready).toBe(true);
+    } finally {
+      await f.opener.close();
+    }
+  });
+
+  for (const kind of ["caller", "deadline"] as const) {
+    it(`preserves ${kind} cancellation during lookup`, async () => {
+      const entered = deferred<void>();
+      const resolve: typeof fetch = async (_url, options) =>
+        new Promise((_done, reject) => {
+          entered.resolve();
+          options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
+            once: true,
+          });
+        });
+      const f = fixture(undefined, { qurl: await short(), shortLinks: { fetch: resolve } });
+      const controller = new AbortController();
+      const reason = new Error("caller stopped");
+      const starting = f.opener.start(
+        kind === "caller" ? { signal: controller.signal } : undefined,
+      );
+      const assertion =
+        kind === "caller"
+          ? expect(starting).rejects.toBe(reason)
+          : expect(starting).rejects.toBeInstanceOf(PortalOpenTimeoutError);
+      await entered.promise;
+      if (kind === "caller") controller.abort(reason);
+      else f.deadlineTimers.shift()!();
+      await assertion;
+      expect(f.knock).not.toHaveBeenCalled();
+      if (kind === "caller")
+        expect(f.opener.health()).toMatchObject({ state: "new", consecutiveFailures: 0 });
+      await f.opener.close();
+    });
+  }
+
+  it("still checks an independently trusted CRID after resolution", async () => {
+    const f = fixture(undefined, {
+      qurl: await short(),
+      expectedCRID: "ae4jqpd7eaoslq7jinmjv4yikgzmcxgpjfsuobiniqnko32lpw743ivbeyha",
+      shortLinks: { fetch: async () => Response.json({ data: { qurl_link: matched.qurl } }) },
+    });
+    await expect(f.opener.start()).rejects.toBeInstanceOf(PortalVerificationError);
+    expect(f.knock).not.toHaveBeenCalled();
+    await f.opener.close();
+  });
+
+  it("wraps resolver substitution in the opener error type", async () => {
+    const f = fixture(undefined, {
+      qurl: await short(),
+      shortLinks: { fetch: async () => Response.json({ data: { qurl_link: matched.qurl + "x" } }) },
+    });
+    await expect(f.opener.start()).rejects.toBeInstanceOf(PortalVerificationError);
+    expect(f.knock).not.toHaveBeenCalled();
+    await f.opener.close();
+  });
+
+  it("rejects invalid endpoint configuration at construction", () => {
+    expect(() => fixture(undefined, { shortLinks: { resolverURL: "http://evil.test" } })).toThrow(
+      PortalConfigurationError,
+    );
+  });
 });

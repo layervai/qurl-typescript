@@ -1,3 +1,9 @@
+import {
+  isShortLink,
+  resolveShortLink,
+  shortLinkEndpoints,
+  type ShortLinkOptions,
+} from "../short-link.js";
 import { relayKnock } from "./relay.js";
 import type { PortalProvider } from "./provider.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -11,7 +17,7 @@ import {
   type ValidatedCell,
   type ValidatedDeployment,
 } from "./deployment.js";
-import { nativeKnock, type NativeExchangeOptions } from "./native-udp.js";
+import { NativeReplyError, nativeKnock, type NativeExchangeOptions } from "./native-udp.js";
 import { isStrictJsonObject, parseStrictJson, type StrictJsonValue } from "./strict-json.js";
 import { verifyQv2Link, type VerifiedQv2Link } from "./qv2.js";
 import { parseCrid } from "../crid.js";
@@ -32,7 +38,9 @@ const MAX_ACK_BODY_BYTES = 4_096;
 const UINT64_MAX = (1n << 64n) - 1n;
 
 export interface CreatePortalOpenerOptions {
-  /** Full qv2t1 qURL. The opener re-verifies it before each native open. */
+  /** Fixed short-link endpoints; defaults to production. */
+  readonly shortLinks?: Omit<ShortLinkOptions, "signal">;
+  /** Full qv2t1 or s1 short qURL. The opener re-verifies it before each open. */
   readonly qurl: string;
   /** Independently obtained CRID. When supplied, checked before every native open. */
   readonly expectedCRID?: string;
@@ -249,6 +257,21 @@ export function createPortalOpenerWithRuntime(
   if (typeof options.qurl !== "string" || options.qurl.trim() === "") {
     throw new PortalConfigurationError("native portal opener qurl must be a non-empty string");
   }
+  if (options.shortLinks !== undefined || isShortLink(options.qurl)) {
+    try {
+      shortLinkEndpoints(options.shortLinks);
+    } catch {
+      throw new PortalConfigurationError(
+        "shortLinks requires fixed HTTPS endpoints and an optional fetch function",
+      );
+    }
+  }
+  if (
+    isShortLink(options.qurl) &&
+    typeof (options.shortLinks?.fetch ?? globalThis.fetch) !== "function"
+  ) {
+    throw new PortalConfigurationError("short links require global Fetch or shortLinks.fetch");
+  }
   if ("expectedCRID" in options && !parseCrid(options.expectedCRID, true)) {
     throw new PortalConfigurationError(
       "native portal opener expectedCRID is invalid or unsupported",
@@ -300,6 +323,7 @@ class NativePortalOpener implements PortalOpener {
   readonly #provider?: PortalProvider;
   readonly #transport: "native" | "relay";
   readonly #relayFetch?: typeof globalThis.fetch;
+  readonly #shortLinks?: Omit<ShortLinkOptions, "signal">;
   #qurl: string;
   #resolvedDeployment?: ValidatedDeployment;
   #sessionSecret?: Buffer;
@@ -322,6 +346,7 @@ class NativePortalOpener implements PortalOpener {
 
   constructor(options: CreatePortalOpenerOptions, runtime: PortalRuntime) {
     this.#qurl = options.qurl;
+    this.#shortLinks = options.shortLinks === undefined ? undefined : { ...options.shortLinks };
     this.#expectedCRID = options.expectedCRID;
     this.#explicitDeployment = options.deployment;
     this.#provider = options.provider;
@@ -634,27 +659,48 @@ class NativePortalOpener implements PortalOpener {
       ? loadPortalDeployment(await this.#provider.resolve(signal))
       : this.#loadDeployment();
     signal.throwIfAborted();
-    const link = this.#verifyLink(deployment);
+    let original = this.#qurl;
+    if (isShortLink(original)) {
+      try {
+        original = await resolveShortLink(original, { ...this.#shortLinks, signal });
+      } catch (error) {
+        signal.throwIfAborted();
+        throw new PortalVerificationError("short qURL credential validation failed", {
+          cause: error,
+        });
+      }
+    }
+    signal.throwIfAborted();
+    const link = this.#verifyLink(deployment, original);
+    this.#qurl = original;
     try {
       const cell =
         this.#transport === "native" ? validatedCellForLink(link, deployment) : undefined;
       this.#sessionSecret ??= randomBytes(32);
       const body = this.#knockBody(link);
+      const reknockBody = cell ? this.#knockBody(link, 8) : undefined;
       // Start the local validity bound before DNS and UDP I/O. The cell starts
       // its grant no earlier than this, so this client never assumes extra RTT.
       const startedAtNanos = this.#runtime.nowNanos();
       const startedAtEpochMs = this.#runtime.nowEpochMs();
       try {
-        const reply = cell
-          ? await this.#runtime.knock(cell, link.devicePrivateKey, body, { signal })
-          : await relayKnock(
-              link.claims.relayUrl,
-              deployment.relayAllowlist,
-              link.claims.cellPublicKey,
-              link.devicePrivateKey,
-              body,
-              { signal, fetch: this.#relayFetch },
-            );
+        let reply: NHPMessage;
+        try {
+          reply = cell
+            ? await this.#runtime.knock(cell, link.devicePrivateKey, body, { signal, reknockBody })
+            : await relayKnock(
+                link.claims.relayUrl,
+                deployment.relayAllowlist,
+                link.claims.cellPublicKey,
+                link.devicePrivateKey,
+                body,
+                { signal, fetch: this.#relayFetch },
+              );
+        } catch (cause) {
+          if (cause instanceof NativeReplyError)
+            throw new PortalInvalidReplyError("native NHP cookie proof failed", { cause });
+          throw cause;
+        }
         try {
           this.#requireOpen();
           if (reply.type === NHP_TYPE_COOKIE) throw new PortalBusyError();
@@ -691,6 +737,7 @@ class NativePortalOpener implements PortalOpener {
         }
       } finally {
         body.fill(0);
+        reknockBody?.fill(0);
       }
     } finally {
       link.devicePrivateKey.fill(0);
@@ -839,9 +886,9 @@ class NativePortalOpener implements PortalOpener {
     }
   }
 
-  #verifyLink(deployment: ValidatedDeployment): VerifiedQv2Link {
+  #verifyLink(deployment: ValidatedDeployment, original: string): VerifiedQv2Link {
     try {
-      return verifyQv2Link(this.#qurl, deployment.issuers, this.#expectedCRID);
+      return verifyQv2Link(original, deployment.issuers, this.#expectedCRID);
     } catch (error) {
       throw new PortalVerificationError("native qURL credential validation failed", {
         cause: error,
@@ -849,14 +896,14 @@ class NativePortalOpener implements PortalOpener {
     }
   }
 
-  #knockBody(link: VerifiedQv2Link): Uint8Array {
+  #knockBody(link: VerifiedQv2Link, headerType: 1 | 8 = 1): Uint8Array {
     const sessionSecret = this.#sessionSecret;
     if (!sessionSecret) throw new PortalStateError("portal opener session is not initialized");
     // Immutable JS strings cannot be zeroized. Keep their lifetime to this one
     // serialization and retain private capability material only in mutable
     // buffers between opens.
     const encoded = JSON.stringify({
-      headerType: 1,
+      headerType,
       aspId: "qurl",
       resId: link.claims.resourcePublicKeyB64,
       usrData: {

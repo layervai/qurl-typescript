@@ -79,3 +79,6 @@ export type {
   NativeAgentGrant,
   NativeSessionReceipt,
 } from "./node/agent-runtime.js";
+
+export { resolveShortLink, ShortLinkError } from "./short-link.js";
+export type { ShortLinkOptions } from "./short-link.js";
