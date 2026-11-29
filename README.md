@@ -1295,3 +1295,9 @@ do not reuse the protected-content fetch, which may carry resource credentials.
 A resolved original is retained in memory after successful verification, so
 renewals need no further resolver lookup. It is cleared when the opener closes;
 normal signature and access checks still run on every open.
+
+Short-link errors carry a safe `reason`: `invalid`, `not_found`, `mismatch`, or
+`unavailable`. Only `unavailable` indicates a retryable resolver failure. The
+Node opener exposes this error as the cause of `PortalVerificationError`; it
+never retains transport errors or response bodies. Caller abort reasons remain
+unchanged. Resolver options are copied at opener construction.

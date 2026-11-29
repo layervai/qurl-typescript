@@ -109,3 +109,27 @@ it("cancels an unavailable response body", async () => {
   });
   expect(cancel).toHaveBeenCalledOnce();
 });
+
+it.each([
+  { status: 503, reason: "unavailable" },
+  { status: 429, reason: "unavailable" },
+  { status: 404, reason: "not_found" },
+])("classifies resolver status $status without retaining its body", async ({ status, reason }) => {
+  await expect(
+    resolveShortLink(short, { fetch: async () => new Response("sensitive", { status }) }),
+  ).rejects.toMatchObject({ reason });
+});
+it("distinguishes resolver outage from substitution", async () => {
+  await expect(
+    resolveShortLink(short, {
+      fetch: async () => {
+        throw new Error("private transport detail");
+      },
+    }),
+  ).rejects.toMatchObject({ reason: "unavailable" });
+  await expect(
+    resolveShortLink(short, {
+      fetch: async () => Response.json({ data: { qurl_link: original + "x" } }),
+    }),
+  ).rejects.toMatchObject({ reason: "mismatch" });
+});

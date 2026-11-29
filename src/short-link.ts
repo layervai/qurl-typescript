@@ -13,7 +13,7 @@ export interface ShortLinkOptions {
 }
 
 export class ShortLinkError extends QURLError {
-  constructor() {
+  constructor(readonly reason: "invalid" | "unavailable" | "not_found" | "mismatch" = "invalid") {
     super({
       status: 0,
       code: "short_link_error",
@@ -75,28 +75,40 @@ export async function resolveShortLink(
     if (!link.startsWith(prefix)) throw new ShortLinkError();
     const fingerprint = link.slice(prefix.length);
     if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(fingerprint)) throw new ShortLinkError();
-    const response = await (options.fetch ?? globalThis.fetch).call(globalThis, endpoint, {
-      method: "POST",
-      redirect: "error",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ fingerprint }),
-      signal: options.signal
-        ? AbortSignal.any([options.signal, AbortSignal.timeout(RESOLVE_TIMEOUT_MS)])
-        : AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
-    });
+    const response = await (options.fetch ?? globalThis.fetch)
+      .call(globalThis, endpoint, {
+        method: "POST",
+        redirect: "error",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ fingerprint }),
+        signal: options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(RESOLVE_TIMEOUT_MS)])
+          : AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
+      })
+      .catch(() => {
+        throw new ShortLinkError("unavailable");
+      });
     if (response.status !== 200 || !response.body) {
       await response.body?.cancel();
-      throw new ShortLinkError();
+      throw new ShortLinkError(
+        response.status === 404
+          ? "not_found"
+          : response.status >= 500 || response.status === 429
+            ? "unavailable"
+            : "invalid",
+      );
     }
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader.read().catch(() => {
+          throw new ShortLinkError("unavailable");
+        });
         if (done) break;
         size += value.byteLength;
         if (size > MAX_LINK_LENGTH * 2) throw new ShortLinkError();
@@ -116,13 +128,15 @@ export async function resolveShortLink(
     if (
       typeof original !== "string" ||
       original.length > MAX_LINK_LENGTH ||
-      !original.startsWith(origin + "/#qv2t1.") ||
-      (await shortLinkFingerprint(original)) !== fingerprint
+      !original.startsWith(origin + "/#qv2t1.")
     )
       throw new ShortLinkError();
+    if ((await shortLinkFingerprint(original)) !== fingerprint)
+      throw new ShortLinkError("mismatch");
     return original;
-  } catch {
+  } catch (error) {
     options?.signal?.throwIfAborted();
+    if (error instanceof ShortLinkError) throw error;
     throw new ShortLinkError();
   }
 }

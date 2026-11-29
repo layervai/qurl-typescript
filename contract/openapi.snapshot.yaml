@@ -1,5 +1,7 @@
 # Minimal OpenAPI snapshot — the subset of the upstream QURL API
 # contract this SDK's public methods call.
+# The public no-account resolver uses its own bounded fetch; its request and
+# response are covered by short-link integration tests, outside this client-method map.
 #
 # NOT a full OpenAPI document. Operation bodies are empty (`{}`), which
 # a strict OpenAPI 3.0.3 validator would flag as invalid (operations

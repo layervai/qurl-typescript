@@ -346,7 +346,7 @@ class NativePortalOpener implements PortalOpener {
 
   constructor(options: CreatePortalOpenerOptions, runtime: PortalRuntime) {
     this.#qurl = options.qurl;
-    this.#shortLinks = options.shortLinks;
+    this.#shortLinks = options.shortLinks === undefined ? undefined : { ...options.shortLinks };
     this.#expectedCRID = options.expectedCRID;
     this.#explicitDeployment = options.deployment;
     this.#provider = options.provider;
