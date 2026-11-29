@@ -1271,3 +1271,33 @@ A `409` retains `QURLError.status` and the `already_exists` or
 `idempotency_conflict` code. A `503 service_unavailable` retains `retryAfter`;
 wait and retry with the same request key and body. `503 bindings_disabled`
 requires a fallback flow. Ordinary retries cannot enable the feature.
+
+### Short access links
+
+`await client.shortenLink(fullLink)` creates a shorter form of an access link
+owned by the authenticated client. It checks the returned SHA-256 fingerprint
+locally. Existing issuing methods still return full links for older clients.
+
+The Node `createPortalOpener` accepts both full links and
+`https://qurl.link/#s1.<fingerprint>` short links. It resolves a short link through
+the fixed production API, checks the hash of the exact original URL bytes, then
+runs normal issuer, resource identity and admission verification. A hash match
+alone does not grant access. Use `shortLinks: { linkOrigin, resolverURL }` for a
+separately configured environment; endpoints never come from a received link.
+
+Short links require a network lookup. The low-level `resolveShortLink` export
+only checks the fingerprint; use the verifying opener to request access. Keep
+both link forms and fingerprints out of logs. The legacy API-based
+`client.enterPortal` does not replace the Node verifying opener.
+
+Hosts without global Fetch must provide `shortLinks.fetch`. Resolver requests
+do not reuse the protected-content fetch, which may carry resource credentials.
+A resolved original is retained in memory after successful verification, so
+renewals need no further resolver lookup. It is cleared when the opener closes;
+normal signature and access checks still run on every open.
+
+Short-link errors carry a safe `reason`: `invalid`, `not_found`, `mismatch`, or
+`unavailable`. Only `unavailable` indicates a retryable resolver failure. The
+Node opener exposes this error as the cause of `PortalVerificationError`; it
+never retains transport errors or response bodies. Caller abort reasons remain
+unchanged. Resolver options are copied at opener construction.

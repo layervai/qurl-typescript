@@ -177,3 +177,5 @@ export type {
 
 export { getResponseMetadata } from "./response-metadata.js";
 export type { ResponseMetadata } from "./response-metadata.js";
+
+export { ShortLinkError } from "./short-link.js";
