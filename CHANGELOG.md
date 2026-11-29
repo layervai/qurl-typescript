@@ -22,6 +22,14 @@
   Check that the value is defined before parsing or formatting it. An omitted
   value does not imply an unlimited lifetime. Runtime responses are unchanged.
 
+## [4.4.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.3.1...qurl-v4.4.0) (2026-11-29)
+
+
+### Features
+
+* add account sync clients for access rules, inbox state, received history and link defaults ([#354](https://github.com/layervai/qurl-typescript/issues/354)) ([d76e7df](https://github.com/layervai/qurl-typescript/commit/d76e7df5fa61b71b43ff468c120ec8eb1ea7b856))
+* add verified short links to the client and Node opener ([#380](https://github.com/layervai/qurl-typescript/issues/380)) ([3950b54](https://github.com/layervai/qurl-typescript/commit/3950b5497cd82f92f8aed50bb7f23e13c7d8a242))
+
 ## [4.3.1](https://github.com/layervai/qurl-typescript/compare/qurl-v4.3.0...qurl-v4.3.1) (2026-11-23)
 
 Native portal opening now completes the existing NHP cookie proof within its
