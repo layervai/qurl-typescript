@@ -27,6 +27,7 @@ const expectedRuntimeExports = [
   "ERROR_CODE_INVALID_CRID",
   "ERROR_CODE_INVALID_CRID_KEY",
   "ERROR_CODE_MISSING_CRID",
+  "ERROR_CODE_NAME_REQUIRED",
   "ERROR_CODE_NETWORK",
   "ERROR_CODE_RESOURCE_NOT_FOUND",
   "ERROR_CODE_RUNTIME",
@@ -42,12 +43,14 @@ const expectedRuntimeExports = [
   "RuntimeError",
   "ServerError",
   "ShareLink",
+  "ShortLinkError",
   "TimeoutError",
   "VERSION",
   "ValidationError",
   "createError",
   "getResponseMetadata",
   "isApiKeyRequestScope",
+  "verifyResourceIdentity",
 ].sort();
 
 for (const [format, namespace] of [

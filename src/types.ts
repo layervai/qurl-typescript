@@ -139,6 +139,15 @@ export interface QURL {
  * the resource and must be set through {@link UpdateInput} after creation.
  */
 export interface CreateInput {
+  /**
+   * Public name recipients see: the qURL page, link previews, and the passkey
+   * they save. Not `description`, which stays a private owner note. Sent only
+   * when set; needs a qURL API version that accepts it. The service requires
+   * it when this call creates a resource (`400 name_required` otherwise) and
+   * ignores it when an existing resource is reused. Rename later with
+   * `PATCH /v1/resources/{id}/preview`.
+   */
+  name?: string;
   /** Omit to keep an existing resource's privacy; a new URL or Connector resource defaults to private. */
   private?: boolean;
   type?: ResourceType;
@@ -275,8 +284,30 @@ export interface MintOutput {
 
 // ---- Portal verbs (mirrors qurl-go) --------------------------------------
 
+/**
+ * A request header qURL adds to every request it forwards to a URL resource's
+ * target, for example Vercel's `x-vercel-protection-bypass` secret. The origin
+ * can then refuse every request that did not come through qURL.
+ *
+ * Write-only: the API never returns `value`; reads show `origin_header_name`.
+ * Only URL resources accept it. `name` must be a header token and may not be a
+ * header qURL controls or one that changes how the request is framed: `Host`,
+ * `Cookie`, `Content-Type`, `Content-Encoding`, `Via`, `Expect`,
+ * `X-Request-ID`, `X-Real-IP`, `Forwarded`, hop-by-hop headers, and any name
+ * starting with `X-Forwarded-`, `X-Qurl-` or `Proxy-`. `Authorization` is
+ * allowed (for basic-auth or bearer-protected origins) and replaces the
+ * visitor's own. `value` is 1–4096 bytes with no control characters or
+ * surrounding whitespace.
+ */
+export interface OriginHeader {
+  name: string;
+  value: string;
+}
+
 /** Options for `QURLClient.protectUrl`. */
 export interface ProtectUrlOptions {
+  /** Public resource name; see {@link CreateInput.name}. */
+  name?: string;
   private?: boolean;
   consumerAccess?: ConsumerAccessPolicy;
   /** Optional resource-level metadata. Max 500 chars. */
@@ -287,6 +318,14 @@ export interface ProtectUrlOptions {
   customDomain?: string;
   /** Owner-scoped handle for the resource. */
   alias?: string;
+  /**
+   * Header qURL sends to the target on every granted request; see
+   * {@link OriginHeader}. If the URL is already protected and its resource
+   * has a different header, or none, the call fails with
+   * `origin_header_mismatch` and writes nothing; set or rotate it with
+   * `updateResource`. Omit it to reuse the resource with the header it has.
+   */
+  originHeader?: OriginHeader;
 }
 
 /**
@@ -300,6 +339,10 @@ export interface ProtectUrlOptions {
  * hours as the largest unit.
  */
 export interface CreatePortalOptions {
+  /** RFC 3339 start time for an existing resource. Early opens do not consume the link. */
+  notBefore?: string;
+  /** RFC 3339 end time. With notBefore, this also caps active sessions. */
+  expiresAt?: string;
   /**
    * How long the qURL link stays valid. Omit to use the API default
    * lifetime; prefer short lifetimes such as `"5m"`. The LayerV API remains
@@ -328,6 +371,12 @@ export interface CreatePortalOptions {
    * This option is invalid with `createPortalForUrl`.
    */
   targetPath?: string;
+  /**
+   * Public name of the resource `createPortalForUrl` creates; see
+   * {@link CreateInput.name}. Required by the service when that call creates a
+   * resource. `createPortal` rejects it: the resource already exists.
+   */
+  name?: string;
 }
 
 /**
@@ -613,6 +662,8 @@ export interface ConsumerAccessPolicy {
 
 /** Input for creating a resource directly. */
 export interface CreateResourceInput {
+  /** Public resource name; see {@link CreateInput.name}. */
+  name?: string;
   private?: boolean;
   consumer_access?: ConsumerAccessPolicy;
   type?: ResourceType;
@@ -623,6 +674,8 @@ export interface CreateResourceInput {
   alias?: string;
   slug?: string;
   find_or_create?: boolean;
+  /** See {@link OriginHeader}. URL resources only. */
+  origin_header?: OriginHeader;
 }
 
 /** Input for updating resource metadata. */
@@ -645,6 +698,8 @@ export interface UpdateResourceInput {
    * separately from `custom_domain`.
    */
   link_defaults?: LinkDefaultsInput | null;
+  /** Set or rotate the origin header; null removes it. */
+  origin_header?: OriginHeader | null;
 }
 
 /**
@@ -693,6 +748,8 @@ export interface Resource {
   alias?: string | null;
   slug?: string;
   preserve_host?: boolean;
+  /** Name of the configured {@link OriginHeader}; the value is never returned. */
+  origin_header_name?: string;
   session_duration_cap?: number;
   /** Saved limits for new links; omitted when none are saved. */
   link_defaults?: LinkDefaults;
@@ -734,8 +791,12 @@ export interface ShareResourceOptions {
 /** Input for minting a qURL against an existing resource. */
 export type CreateQurlForResourceInput = Omit<
   CreateInput,
-  "target_url" | "custom_domain" | "type" | "private"
+  "target_url" | "custom_domain" | "type" | "private" | "name"
 > & {
+  /** RFC 3339 start time for the link. */
+  not_before?: string;
+  /** RFC 3339 absolute expiry. Mutually exclusive with expires_in. */
+  expires_at?: string;
   /**
    * Path this resource qURL resolves to (e.g. "/api/detect").
    *

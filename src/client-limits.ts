@@ -51,6 +51,9 @@ export const MAX_BATCH_ITEMS = 100;
 
 export const MAX_DESCRIPTION = 500;
 
+/** Code points, matching qurl-service ValidatePreviewName. */
+export const MAX_RESOURCE_NAME = 100;
+
 export const MAX_CUSTOM_DOMAIN = 253;
 
 export const MAX_MAX_SESSIONS = 1000;
@@ -87,3 +90,5 @@ export const MAX_LIST_LIMIT = 100;
 
 // Local UTF-8 budget; OpenAPI maxLength counts characters, not bytes.
 export const MAX_CONSUMER_CONTRACT_ID_BYTES = 128;
+/** UTF-8 byte budget for an origin header value; the spec bounds characters (4096). */
+export const MAX_ORIGIN_HEADER_VALUE_BYTES = 4096;

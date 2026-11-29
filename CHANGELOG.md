@@ -2,11 +2,92 @@
 
 ## Unreleased
 
+### Features
+
+- Calls that can create a resource accept the public resource `name`:
+  `protectUrl`, `createResource`, `createPortalForUrl`, `create`, each
+  `batchCreate` item, and `ensureConnectorResource` (new fourth argument).
+  Once the qURL service enforces it, a create without it is refused (400,
+  code `name_required`, exported as `ERROR_CODE_NAME_REQUIRED`), so pass a name
+  the publisher chose. `name` is sent only when set and needs a service
+  version that accepts it. It is ignored when an existing resource is reused, and
+  `createPortal` rejects it.
+
 ### Breaking changes
 
+- Service behavior: once the qURL service enforces it, a create without `name`
+  fails with 400 `name_required`. Pass `name` on every create; the SDK API
+  change itself is additive.
 - `AccessToken.expires_at` is optional, matching the API token summary schema.
   Check that the value is defined before parsing or formatting it. An omitted
   value does not imply an unlimited lifetime. Runtime responses are unchanged.
+
+## [4.3.1](https://github.com/layervai/qurl-typescript/compare/qurl-v4.3.0...qurl-v4.3.1) (2026-11-23)
+
+Native portal opening now completes the existing NHP cookie proof within its
+original deadline. Invalid challenges and a second challenge fail closed; no
+relay fallback or server protocol change is added.
+
+
+### Bug Fixes
+
+* complete native portal cookie proof before opening ([#378](https://github.com/layervai/qurl-typescript/issues/378)) ([819d2cd](https://github.com/layervai/qurl-typescript/commit/819d2cda78157fead0abaac7e0cb35a73e55f996))
+
+## [4.3.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.2.1...qurl-v4.3.0) (2026-11-19)
+
+
+### Features
+
+* expose local resource identity verification ([#376](https://github.com/layervai/qurl-typescript/issues/376)) ([f54ed71](https://github.com/layervai/qurl-typescript/commit/f54ed7164e3104a5757b731770a01bc372a9e479))
+
+## [4.2.1](https://github.com/layervai/qurl-typescript/compare/qurl-v4.2.0...qurl-v4.2.1) (2026-11-17)
+
+
+### Bug Fixes
+
+* stop retries for writes without replay protection ([#364](https://github.com/layervai/qurl-typescript/issues/364)) ([96b9797](https://github.com/layervai/qurl-typescript/commit/96b979795f2f372a6df3749ed4fa7a3cbe3f105d))
+
+## [4.2.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.1.0...qurl-v4.2.0) (2026-11-15)
+
+
+### Features
+
+* support scheduled invitations ([#362](https://github.com/layervai/qurl-typescript/issues/362)) ([3ccf558](https://github.com/layervai/qurl-typescript/commit/3ccf558882241634f950b2fe454b3528aff131bf))
+
+## [4.1.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.0.0...qurl-v4.1.0) (2026-11-10)
+
+
+### Features
+
+* add an origin header option for URL resources ([#356](https://github.com/layervai/qurl-typescript/issues/356)) ([e6d04ce](https://github.com/layervai/qurl-typescript/commit/e6d04ce8af4501a36df5284b643099a752482692))
+
+## [4.0.0](https://github.com/layervai/qurl-typescript/compare/qurl-v3.1.1...qurl-v4.0.0) (2026-11-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **types:** AccessToken.expires_at is optional. Check for undefined before parsing or formatting it. Omission does not imply an unlimited lifetime. Runtime responses are unchanged.
+
+### Features
+
+* add a bounded per-client API response limit ([#337](https://github.com/layervai/qurl-typescript/issues/337)) ([8da35c5](https://github.com/layervai/qurl-typescript/commit/8da35c5575ad328bd6b67e6500461609d38b57e9))
+* create external identity bindings through the SDK ([#309](https://github.com/layervai/qurl-typescript/issues/309)) ([d2a16cc](https://github.com/layervai/qurl-typescript/commit/d2a16cc5104e89c2d76a849a0738245385a6e063))
+* expose caller identity through the SDK ([#343](https://github.com/layervai/qurl-typescript/issues/343)) ([ae601f6](https://github.com/layervai/qurl-typescript/commit/ae601f665d5f73dbbdfd7896c69dfa56f87b0874))
+* expose per-result response correlation metadata ([#331](https://github.com/layervai/qurl-typescript/issues/331)) ([bf6ccdd](https://github.com/layervai/qurl-typescript/commit/bf6ccddf72042a35eccc4f2793fe2c5cdbc4f461))
+* send the required public resource name ([#351](https://github.com/layervai/qurl-typescript/issues/351)) ([5f029c4](https://github.com/layervai/qurl-typescript/commit/5f029c46fcbf16ac4155903d8e9860828163a561))
+* support Stripe payments for CRID contracts ([#338](https://github.com/layervai/qurl-typescript/issues/338)) ([c0653c1](https://github.com/layervai/qurl-typescript/commit/c0653c1ece1fab3575c49a6038e59315e5c128f4))
+
+
+### Bug Fixes
+
+* **ci:** update Node setup and restore npm dependency age checks ([#302](https://github.com/layervai/qurl-typescript/issues/302)) ([d5632e1](https://github.com/layervai/qurl-typescript/commit/d5632e1b90927d132b021fa4b7f92df4e0b9d0a3))
+* honor past and capped HTTP-date retry directives ([#310](https://github.com/layervai/qurl-typescript/issues/310)) ([82153bc](https://github.com/layervai/qurl-typescript/commit/82153bc6a2f987b6d5948f22b13ccb15dd3dbccc))
+* preserve the native fetch receiver in edge runtimes ([#342](https://github.com/layervai/qurl-typescript/issues/342)) ([42db9ba](https://github.com/layervai/qurl-typescript/commit/42db9ba5c2f73441034e2cae55180c29216e3ee5))
+* preserve tombstone metadata on Gone errors ([#315](https://github.com/layervai/qurl-typescript/issues/315)) ([ca80c5c](https://github.com/layervai/qurl-typescript/commit/ca80c5c97d866d1198999b2d093f9a7794498e1c)), closes [#133](https://github.com/layervai/qurl-typescript/issues/133)
+* reject missing session termination counts ([#332](https://github.com/layervai/qurl-typescript/issues/332)) ([b5cb138](https://github.com/layervai/qurl-typescript/commit/b5cb138e2348db125693f014c29de0e749795a56))
+* **types:** allow omitted token summary expiration ([#314](https://github.com/layervai/qurl-typescript/issues/314)) ([538c587](https://github.com/layervai/qurl-typescript/commit/538c58711c46ebb92f3c64485f4a1062276559eb))
+* validate and retain recorded portal path scopes ([#335](https://github.com/layervai/qurl-typescript/issues/335)) ([bc43c38](https://github.com/layervai/qurl-typescript/commit/bc43c38a3b14822568a1c114bc805e98e6e66ec8))
+* validate package contents and lint all smoke tooling ([#311](https://github.com/layervai/qurl-typescript/issues/311)) ([15857cd](https://github.com/layervai/qurl-typescript/commit/15857cd297785b503705c9a84b103c591e71707c))
 
 ## [3.1.1](https://github.com/layervai/qurl-typescript/compare/qurl-v3.1.0...qurl-v3.1.1) (2026-10-18)
 

@@ -1,3 +1,4 @@
+import { shortLinkFingerprint, ShortLinkError } from "./short-link.js";
 import type {
   AccessCode,
   AccessCodeListOutput,
@@ -159,6 +160,7 @@ import {
   requireNonEmptyStringField,
   requireObjectInput,
   requirePortalTargetUrl,
+  requireResourceNameIfPresent,
   requireValidAccessPolicy,
   requireValidTags,
 } from "./client-validation.js";
@@ -1000,7 +1002,9 @@ export class QURLClient {
    * {@link ProtectedResource.createPortal}:
    *
    * ```ts
-   * const resource = await client.protectUrl("https://internal.example.com/dashboard");
+   * const resource = await client.protectUrl("https://internal.example.com/dashboard", {
+   *   name: "Team dashboard",
+   * });
    * const portal = await resource.createPortal({ validFor: "5m" });
    * share(portal.link);
    * ```
@@ -1022,6 +1026,7 @@ export class QURLClient {
     // SDK-wide normalizePatchFields convention.
     const normalized = normalizePatchFields(opts, PROTECT_URL_OPTION_KEYS) as ProtectUrlOptions;
     const body: Record<string, unknown> = { target_url: targetUrl };
+    if (normalized.name !== undefined) body.name = normalized.name;
     if (normalized.private !== undefined) body.private = normalized.private;
     if (normalized.consumerAccess !== undefined) {
       body.private = normalized.private ?? true;
@@ -1031,6 +1036,7 @@ export class QURLClient {
     if (normalized.tags !== undefined) body.tags = normalized.tags;
     if (normalized.customDomain !== undefined) body.custom_domain = normalized.customDomain;
     if (normalized.alias !== undefined) body.alias = normalized.alias;
+    if (normalized.originHeader !== undefined) body.origin_header = normalized.originHeader;
     validateResourceWriteFields(body, { requireUrlTarget: true });
     const response = await this.rawRequest<Resource>("POST", "/v1/resources", body, {
       requestOptions,
@@ -1080,13 +1086,25 @@ export class QURLClient {
     return new ProtectedResource(this, id);
   }
 
-  /** Find or create the active qURL Connector resource for an immutable slug. */
+  /**
+   * Find or create the active qURL Connector resource for an immutable slug.
+   *
+   * `name` is the public name recipients see. The service requires it when the
+   * slug is new (`400 name_required` otherwise) and ignores it on reuse.
+   *
+   * @param slug - Immutable owner-scoped Connector slug.
+   * @param requestOptions - Per-call request options.
+   * @param consumerAccess - Private consumer policy for a new resource.
+   * @param name - Public resource name; required when the slug is new.
+   */
   async ensureConnectorResource(
     slug: string,
     requestOptions?: RequestOptions,
     consumerAccess?: ConsumerAccessPolicy,
+    name?: string,
   ): Promise<EnsureConnectorResourceResult> {
     requireConnectorSlug(slug, "ensureConnectorResource");
+    requireResourceNameIfPresent(name);
     if (consumerAccess !== undefined) {
       validateResourceWriteFields({ consumer_access: consumerAccess, private: true });
       if (consumerAccess.version !== 1)
@@ -1109,6 +1127,7 @@ export class QURLClient {
           type: "tunnel",
           slug,
           find_or_create: true,
+          ...(name !== undefined ? { name } : {}),
           ...(consumerAccess ? { private: true, consumer_access: consumerAccess } : {}),
         },
         { requestOptions, retry: false, generateIdempotencyKey: false },
@@ -1377,6 +1396,36 @@ export class QURLClient {
       openSeconds: resolved.access_grant?.expires_in ?? 0,
       resourcePublicKey: resolved.resource_id,
     });
+  }
+
+  /** Shorten an existing access link you own. Does not request access. */
+  async shortenLink(qurlLink: string, options?: RequestOptions): Promise<string> {
+    let origin: string;
+    try {
+      const url = new URL(qurlLink);
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        url.pathname !== "/" ||
+        url.search ||
+        !qurlLink.startsWith(url.origin + "/#qv2t1.") ||
+        qurlLink.length > 8192
+      )
+        throw clientValidationError("shortenLink requires an original signed access link");
+      origin = url.origin;
+    } catch {
+      throw clientValidationError("shortenLink requires an original signed access link");
+    }
+    const result = await this.request<{ qurl_link: string }>(
+      "POST",
+      "/v1/short-links",
+      { qurl_link: qurlLink },
+      options,
+    );
+    const expected = origin + "/#s1." + (await shortLinkFingerprint(qurlLink));
+    if (result?.qurl_link !== expected) throw new ShortLinkError("mismatch");
+    return result.qurl_link;
   }
 
   // --- Public API ---
@@ -2221,7 +2270,7 @@ export class QURLClient {
     const validationInput = normalizePatchFields(
       input as Record<string, unknown>,
       UPDATE_RESOURCE_FIELD_KEYS,
-      { preserveNullFields: ["alias", "link_defaults"] },
+      { preserveNullFields: ["alias", "link_defaults", "origin_header"] },
     ) as UpdateResourceInput;
     requireAtLeastOneField(
       validationInput as Record<string, unknown>,
@@ -2231,6 +2280,7 @@ export class QURLClient {
     validateResourceWriteFields(validationInput as Record<string, unknown>, {
       allowAliasClear: true,
       allowCustomDomainClear: true,
+      allowOriginHeaderClear: true,
       validatePreserveHost: true,
     });
     return this.request<Resource>(
@@ -2457,6 +2507,9 @@ export class QURLClient {
         CREATE_QURL_FOR_RESOURCE_FIELD_KEYS,
       ) as CreateQurlForResourceInput;
       normalized = Object.keys(stripped).length > 0 ? stripped : undefined;
+    }
+    if (normalized?.expires_at !== undefined && normalized.expires_in !== undefined) {
+      throw clientValidationError("expires_at cannot be combined with expires_in");
     }
     validateQurlTokenOptions(normalized);
     return this.request<CreateOutput>(
@@ -2973,7 +3026,7 @@ export class QURLClient {
     );
   }
 
-  /** Create a webhook. */
+  /** Create a webhook. Check the result before retrying a failed request. */
   async createWebhook(
     input: CreateWebhookInput,
     options?: RequestOptions,
@@ -2989,7 +3042,7 @@ export class QURLClient {
       url: true,
       events: true,
     });
-    return this.request<WebhookWithSecret>("POST", "/v1/webhooks", normalized, options);
+    return this.request<WebhookWithSecret>("POST", "/v1/webhooks", normalized, options, false);
   }
 
   /** List available webhook event types. */
@@ -3003,7 +3056,7 @@ export class QURLClient {
     return this.request<Webhook>("GET", `/v1/webhooks/${encodeURIComponent(id)}`);
   }
 
-  /** Update a webhook. */
+  /** Update a webhook. Check the result before retrying a failed request. */
   async updateWebhook(
     id: string,
     input: UpdateWebhookInput,
@@ -3027,6 +3080,7 @@ export class QURLClient {
       `/v1/webhooks/${encodeURIComponent(id)}`,
       normalized,
       options,
+      false,
     );
   }
 
@@ -3036,7 +3090,7 @@ export class QURLClient {
     await this.requestNoContent(`/v1/webhooks/${encodeURIComponent(id)}`);
   }
 
-  /** Regenerate a webhook signing secret. */
+  /** Regenerate a webhook signing secret. Check the result before retrying a failed request. */
   async regenerateWebhookSecret(id: string, options?: RequestOptions): Promise<WebhookWithSecret> {
     validatePathId(id, "regenerateWebhookSecret");
     return this.request<WebhookWithSecret>(
@@ -3044,6 +3098,7 @@ export class QURLClient {
       `/v1/webhooks/${encodeURIComponent(id)}/secret`,
       undefined,
       options,
+      false,
     );
   }
 
@@ -3336,7 +3391,7 @@ export class QURLClient {
     );
   }
 
-  /** Create an access code. */
+  /** Create an access code. Check the result before retrying a failed request. */
   async createAccessCode(
     input: CreateAccessCodeInput,
     options?: RequestOptions,
@@ -3349,7 +3404,13 @@ export class QURLClient {
     );
     const normalized = normalizedRecord as unknown as CreateAccessCodeInput;
     requireResourceCrid(normalizedRecord.resource_id as string, "createAccessCode", "resource_id");
-    return this.request<CreateAccessCodeOutput>("POST", "/v1/access-codes", normalized, options);
+    return this.request<CreateAccessCodeOutput>(
+      "POST",
+      "/v1/access-codes",
+      normalized,
+      options,
+      false,
+    );
   }
 
   /**
@@ -3393,6 +3454,7 @@ export class QURLClient {
     path: string,
     body?: unknown,
     requestOptions?: RequestOptions,
+    retry = true,
   ): Promise<T> {
     // List methods call rawRequest directly so 204 can degrade to an empty page.
     // Body-returning endpoints declare 200 JSON today, so this path fails closed.
@@ -3401,6 +3463,7 @@ export class QURLClient {
       status: httpStatus,
     } = await this.rawRequest<T>(method, path, body, {
       requestOptions,
+      retry,
     });
     if (httpStatus === 204) {
       throw unexpectedResponseError(

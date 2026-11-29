@@ -124,6 +124,7 @@ assertExhaustive<
 >(true);
 
 export const CREATE_FIELD_KEYS = [
+  "name",
   "private",
   "type",
   "target_url",
@@ -194,6 +195,7 @@ assertExhaustive<
 >(true);
 
 export const CREATE_RESOURCE_FIELD_KEYS = [
+  "name",
   "private",
   "consumer_access",
   "type",
@@ -204,6 +206,7 @@ export const CREATE_RESOURCE_FIELD_KEYS = [
   "alias",
   "slug",
   "find_or_create",
+  "origin_header",
 ] as const satisfies readonly (keyof CreateResourceInput)[];
 
 assertExhaustive<
@@ -223,6 +226,7 @@ export const UPDATE_RESOURCE_FIELD_KEYS = [
   "preserve_host",
   "alias",
   "link_defaults",
+  "origin_header",
 ] as const satisfies readonly (keyof UpdateResourceInput)[];
 
 assertExhaustive<
@@ -232,6 +236,8 @@ assertExhaustive<
 >(true);
 
 export const CREATE_QURL_FOR_RESOURCE_FIELD_KEYS = [
+  "not_before",
+  "expires_at",
   "expires_in",
   "one_time_use",
   "max_sessions",
@@ -267,12 +273,14 @@ assertExhaustive<
  * fields the REST-shaped methods send.
  */
 export const PROTECT_URL_OPTION_KEYS = [
+  "name",
   "private",
   "consumerAccess",
   "description",
   "tags",
   "customDomain",
   "alias",
+  "originHeader",
 ] as const satisfies readonly (keyof ProtectUrlOptions)[];
 
 assertExhaustive<
@@ -282,6 +290,9 @@ assertExhaustive<
 >(true);
 
 export const CREATE_PORTAL_OPTION_KEYS = [
+  "notBefore",
+  "expiresAt",
+  "name",
   "validFor",
   "label",
   "oneTimeUse",
