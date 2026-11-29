@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -186,7 +187,18 @@ const DELEGATED_BATCH_HEADERS = {
   ETag: DELEGATED_BATCH_ETAG,
 };
 
+const SHORT_ORIGINAL = "https://qurl.link/#qv2t1.1.1.1.YQ.Yg.Yw";
+const SHORT_COMMITMENT = createHash("sha256")
+  .update("NHP-QURL-SHORT-V1\0" + SHORT_ORIGINAL)
+  .digest("base64url");
 const METHOD_CASES: MethodCase[] = [
+  {
+    method: "shortenLink",
+    verb: "POST",
+    template: "/v1/short-links",
+    mockBody: { data: { qurl_link: "https://qurl.link/#s1." + SHORT_COMMITMENT } },
+    invoke: (c) => c.shortenLink(SHORT_ORIGINAL),
+  },
   {
     method: "connectPublisherStripe",
     verb: "POST",
@@ -1073,9 +1085,13 @@ describe("API contract", () => {
     }
   });
 
+  // shortenLink returns a primitive string, which cannot carry response metadata.
   it.each(
     METHOD_CASES.filter(
-      (entry) => entry.mockBody !== undefined && !entry.method.startsWith("listAll"),
+      (entry) =>
+        entry.mockBody !== undefined &&
+        entry.method !== "shortenLink" &&
+        !entry.method.startsWith("listAll"),
     ),
   )("response metadata: $method", async ({ method, mockBody, mockStatus, mockHeaders, invoke }) => {
     const body = mockBody as Record<string, unknown>;

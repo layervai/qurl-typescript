@@ -43,6 +43,7 @@ const expectedRuntimeExports = [
   "RuntimeError",
   "ServerError",
   "ShareLink",
+  "ShortLinkError",
   "TimeoutError",
   "VERSION",
   "ValidationError",

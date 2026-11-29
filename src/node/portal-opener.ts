@@ -1,3 +1,4 @@
+import { isShortLink, resolveShortLink, type ShortLinkOptions } from "../short-link.js";
 import { relayKnock } from "./relay.js";
 import type { PortalProvider } from "./provider.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -32,6 +33,8 @@ const MAX_ACK_BODY_BYTES = 4_096;
 const UINT64_MAX = (1n << 64n) - 1n;
 
 export interface CreatePortalOpenerOptions {
+  /** Fixed short-link endpoints; defaults to production. */
+  readonly shortLinks?: Omit<ShortLinkOptions, "signal">;
   /** Full qv2t1 qURL. The opener re-verifies it before each native open. */
   readonly qurl: string;
   /** Independently obtained CRID. When supplied, checked before every native open. */
@@ -300,6 +303,7 @@ class NativePortalOpener implements PortalOpener {
   readonly #provider?: PortalProvider;
   readonly #transport: "native" | "relay";
   readonly #relayFetch?: typeof globalThis.fetch;
+  readonly #shortLinks?: Omit<ShortLinkOptions, "signal">;
   #qurl: string;
   #resolvedDeployment?: ValidatedDeployment;
   #sessionSecret?: Buffer;
@@ -322,6 +326,7 @@ class NativePortalOpener implements PortalOpener {
 
   constructor(options: CreatePortalOpenerOptions, runtime: PortalRuntime) {
     this.#qurl = options.qurl;
+    this.#shortLinks = options.shortLinks;
     this.#expectedCRID = options.expectedCRID;
     this.#explicitDeployment = options.deployment;
     this.#provider = options.provider;
@@ -634,7 +639,11 @@ class NativePortalOpener implements PortalOpener {
       ? loadPortalDeployment(await this.#provider.resolve(signal))
       : this.#loadDeployment();
     signal.throwIfAborted();
-    const link = this.#verifyLink(deployment);
+    const original = isShortLink(this.#qurl)
+      ? await resolveShortLink(this.#qurl, { ...this.#shortLinks, signal })
+      : this.#qurl;
+    signal.throwIfAborted();
+    const link = this.#verifyLink(deployment, original);
     try {
       const cell =
         this.#transport === "native" ? validatedCellForLink(link, deployment) : undefined;
@@ -848,9 +857,9 @@ class NativePortalOpener implements PortalOpener {
     }
   }
 
-  #verifyLink(deployment: ValidatedDeployment): VerifiedQv2Link {
+  #verifyLink(deployment: ValidatedDeployment, original: string): VerifiedQv2Link {
     try {
-      return verifyQv2Link(this.#qurl, deployment.issuers, this.#expectedCRID);
+      return verifyQv2Link(original, deployment.issuers, this.#expectedCRID);
     } catch (error) {
       throw new PortalVerificationError("native qURL credential validation failed", {
         cause: error,
