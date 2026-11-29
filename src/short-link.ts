@@ -1,11 +1,13 @@
 import { RuntimeError } from "./errors.js";
 const PREFIX = "s1.";
 const MAX_LINK_BYTES = 8192;
+const RESOLVE_TIMEOUT_MS = 15000;
 
 /** Pinned endpoints, independent of the URL supplied by a sender. */
 export interface ShortLinkOptions {
   readonly linkOrigin?: string;
   readonly resolverURL?: string;
+  /** Resolver transport only; protected-content fetch is not reused. */
   readonly fetch?: typeof globalThis.fetch;
   readonly signal?: AbortSignal;
 }
@@ -18,7 +20,7 @@ export class ShortLinkError extends RuntimeError {
 }
 
 export function isShortLink(link: string): boolean {
-  return link.includes("#") && /^s[0-9]/.test(link.slice(link.indexOf("#") + 1));
+  return link.includes("#") && /^s[0-9]+\./.test(link.slice(link.indexOf("#") + 1));
 }
 
 export async function shortLinkFingerprint(link: string): Promise<string> {
@@ -32,26 +34,37 @@ export async function shortLinkFingerprint(link: string): Promise<string> {
     .replace(/=+$/, "");
 }
 
+export function shortLinkEndpoints(options: ShortLinkOptions = {}) {
+  if (
+    !options ||
+    typeof options !== "object" ||
+    (options.fetch !== undefined && typeof options.fetch !== "function")
+  )
+    throw new ShortLinkError();
+  const origin = options.linkOrigin ?? "https://qurl.link";
+  const endpoint = options.resolverURL ?? "https://api.layerv.ai/v1/short-links/resolve";
+  const base = new URL(origin);
+  const target = new URL(endpoint);
+  if (
+    base.protocol !== "https:" ||
+    base.origin !== origin ||
+    target.protocol !== "https:" ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.hash
+  )
+    throw new ShortLinkError();
+  return { origin, endpoint };
+}
+
 /** Retrieves and checks the original bytes; issuer verification must follow. */
 export async function resolveShortLink(
   link: string,
   options: ShortLinkOptions = {},
 ): Promise<string> {
   try {
-    const origin = options.linkOrigin ?? "https://qurl.link";
-    const endpoint = options.resolverURL ?? "https://api.layerv.ai/v1/short-links/resolve";
-    const base = new URL(origin);
-    const target = new URL(endpoint);
-    if (
-      base.protocol !== "https:" ||
-      base.origin !== origin ||
-      target.protocol !== "https:" ||
-      target.username ||
-      target.password ||
-      target.search ||
-      target.hash
-    )
-      throw new ShortLinkError();
+    const { origin, endpoint } = shortLinkEndpoints(options);
     const prefix = origin + "/#" + PREFIX;
     if (!link.startsWith(prefix)) throw new ShortLinkError();
     const fingerprint = link.slice(prefix.length);
@@ -65,8 +78,8 @@ export async function resolveShortLink(
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ fingerprint }),
       signal: options.signal
-        ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)])
-        : AbortSignal.timeout(15000),
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(RESOLVE_TIMEOUT_MS)])
+        : AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
     });
     if (response.status !== 200 || !response.body) throw new ShortLinkError();
     const reader = response.body.getReader();
@@ -100,6 +113,7 @@ export async function resolveShortLink(
       throw new ShortLinkError();
     return original;
   } catch {
+    options?.signal?.throwIfAborted();
     throw new ShortLinkError();
   }
 }

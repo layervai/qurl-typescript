@@ -2118,3 +2118,86 @@ it("opens and renews with an independently held matching CRID", async () => {
     await opener.close();
   }
 });
+
+describe("verified short-link opening", () => {
+  async function short(original = matched.qurl) {
+    const { shortLinkFingerprint } = await import("../short-link.js");
+    return "https://qurl.link/#s1." + (await shortLinkFingerprint(original));
+  }
+
+  it("retains verified original bytes for renewal during resolver outage", async () => {
+    const resolve = vi.fn(async () => Response.json({ data: { qurl_link: matched.qurl } }));
+    const f = fixture(undefined, { qurl: await short(), shortLinks: { fetch: resolve } });
+    f.knock.mockImplementation(async () => ack(10));
+    try {
+      await f.opener.start();
+      resolve.mockRejectedValue(new Error("resolver offline"));
+      f.setNow(6_000_000_000n);
+      f.timers.shift()!();
+      await new Promise((done) => setImmediate(done));
+      expect(f.knock).toHaveBeenCalledTimes(2);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(f.opener.health().ready).toBe(true);
+    } finally {
+      await f.opener.close();
+    }
+  });
+
+  for (const kind of ["caller", "deadline"] as const) {
+    it(`preserves ${kind} cancellation during lookup`, async () => {
+      const entered = deferred<void>();
+      const resolve: typeof fetch = async (_url, options) =>
+        new Promise((_done, reject) => {
+          entered.resolve();
+          options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
+            once: true,
+          });
+        });
+      const f = fixture(undefined, { qurl: await short(), shortLinks: { fetch: resolve } });
+      const controller = new AbortController();
+      const reason = new Error("caller stopped");
+      const starting = f.opener.start(
+        kind === "caller" ? { signal: controller.signal } : undefined,
+      );
+      const assertion =
+        kind === "caller"
+          ? expect(starting).rejects.toBe(reason)
+          : expect(starting).rejects.toBeInstanceOf(PortalOpenTimeoutError);
+      await entered.promise;
+      if (kind === "caller") controller.abort(reason);
+      else f.deadlineTimers.shift()!();
+      await assertion;
+      expect(f.knock).not.toHaveBeenCalled();
+      if (kind === "caller")
+        expect(f.opener.health()).toMatchObject({ state: "new", consecutiveFailures: 0 });
+      await f.opener.close();
+    });
+  }
+
+  it("still checks an independently trusted CRID after resolution", async () => {
+    const f = fixture(undefined, {
+      qurl: await short(),
+      expectedCRID: "ae4jqpd7eaoslq7jinmjv4yikgzmcxgpjfsuobiniqnko32lpw743ivbeyha",
+      shortLinks: { fetch: async () => Response.json({ data: { qurl_link: matched.qurl } }) },
+    });
+    await expect(f.opener.start()).rejects.toBeInstanceOf(PortalVerificationError);
+    expect(f.knock).not.toHaveBeenCalled();
+    await f.opener.close();
+  });
+
+  it("wraps resolver substitution in the opener error type", async () => {
+    const f = fixture(undefined, {
+      qurl: await short(),
+      shortLinks: { fetch: async () => Response.json({ data: { qurl_link: matched.qurl + "x" } }) },
+    });
+    await expect(f.opener.start()).rejects.toBeInstanceOf(PortalVerificationError);
+    expect(f.knock).not.toHaveBeenCalled();
+    await f.opener.close();
+  });
+
+  it("rejects invalid endpoint configuration at construction", () => {
+    expect(() => fixture(undefined, { shortLinks: { resolverURL: "http://evil.test" } })).toThrow(
+      PortalConfigurationError,
+    );
+  });
+});

@@ -1394,10 +1394,10 @@ export class QURLClient {
         !qurlLink.startsWith(url.origin + "/#qv2t1.") ||
         qurlLink.length > 8192
       )
-        throw new ShortLinkError();
+        throw clientValidationError("shortenLink requires an original signed access link");
       origin = url.origin;
     } catch {
-      throw new ShortLinkError();
+      throw clientValidationError("shortenLink requires an original signed access link");
     }
     const result = await this.request<{ qurl_link: string }>(
       "POST",

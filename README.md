@@ -1289,3 +1289,9 @@ Short links require a network lookup. The low-level `resolveShortLink` export
 only checks the fingerprint; use the verifying opener to request access. Keep
 both link forms and fingerprints out of logs. The legacy API-based
 `client.enterPortal` does not replace the Node verifying opener.
+
+Hosts without global Fetch must provide `shortLinks.fetch`. Resolver requests
+do not reuse the protected-content fetch, which may carry resource credentials.
+A resolved original is retained in memory after successful verification, so
+renewals need no further resolver lookup. It is cleared when the opener closes;
+normal signature and access checks still run on every open.

@@ -19,6 +19,7 @@ describe("short links", () => {
     expect(fingerprint).toBe("HjzQ4YUb4dPBxs6pSqqdOwlnnQH5YlAAJEBRiQqmzho");
     expect(await shortLinkFingerprint(original)).toBe(fingerprint);
     expect(isShortLink(short)).toBe(true);
+    expect(isShortLink("https://docs.example.test/#s1-intro")).toBe(false);
     expect(isShortLink("https://qurl.link/#s2.invalid")).toBe(true);
   });
   it("resolves only through the pinned endpoint without credentials or redirects", async () => {
@@ -58,4 +59,44 @@ describe("short links", () => {
       resolveShortLink(short, { fetch: async () => new Response("x".repeat(16385)) }),
     ).rejects.toBeInstanceOf(ShortLinkError);
   });
+});
+
+it.each([
+  { linkOrigin: "http://qurl.link" },
+  { linkOrigin: "https://qurl.link/" },
+  { resolverURL: "http://api.example.test" },
+  { resolverURL: "https://user:secret@api.example.test/resolve" },
+  { resolverURL: "https://api.example.test/resolve?x=1" },
+])("refuses invalid resolver configuration before any request", async (options) => {
+  const fetch = vi.fn();
+  await expect(resolveShortLink(short, { ...options, fetch })).rejects.toBeInstanceOf(
+    ShortLinkError,
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  new Response("missing", { status: 404 }),
+  new Response("not json"),
+  new Response(new Uint8Array([0xff])),
+])("rejects malformed or unavailable responses", async (response) => {
+  await expect(resolveShortLink(short, { fetch: async () => response })).rejects.toBeInstanceOf(
+    ShortLinkError,
+  );
+});
+
+it("validates shortenLink input and rejects a wrong server commitment", async () => {
+  const { createClient } = await import("./__tests__/test-helpers.js");
+  const fetch = vi.fn(async () => Response.json({ data: { qurl_link: short + "x" } }));
+  const client = createClient(fetch);
+  for (const invalid of [
+    "https://qurl.link/#at_secret",
+    original.replace("/#", "/path#"),
+    original.replace("/#", "/?x=1#"),
+    original + "x".repeat(8192),
+  ]) {
+    await expect(client.shortenLink(invalid)).rejects.toMatchObject({ code: "client_validation" });
+  }
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(client.shortenLink(original)).rejects.toBeInstanceOf(ShortLinkError);
 });
