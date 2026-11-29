@@ -133,3 +133,21 @@ it("distinguishes resolver outage from substitution", async () => {
     }),
   ).rejects.toMatchObject({ reason: "mismatch" });
 });
+
+it.each([200, 503])(
+  "keeps an errored status %s body retryable when cancel also rejects",
+  async (status) => {
+    const response = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new Error("private body transport detail"));
+        },
+      }),
+      { status },
+    );
+    await expect(resolveShortLink(short, { fetch: async () => response })).rejects.toMatchObject({
+      reason: "unavailable",
+      detail: "Short link could not be verified",
+    });
+  },
+);

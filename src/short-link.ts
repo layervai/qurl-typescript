@@ -92,7 +92,7 @@ export async function resolveShortLink(
         throw new ShortLinkError("unavailable");
       });
     if (response.status !== 200 || !response.body) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => {});
       throw new ShortLinkError(
         response.status === 404
           ? "not_found"
@@ -115,7 +115,7 @@ export async function resolveShortLink(
         chunks.push(value);
       }
     } finally {
-      await reader.cancel();
+      await reader.cancel().catch(() => {});
     }
     const raw = new Uint8Array(size);
     let offset = 0;
