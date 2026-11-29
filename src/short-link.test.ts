@@ -98,7 +98,7 @@ it("validates shortenLink input and rejects a wrong server commitment", async ()
     await expect(client.shortenLink(invalid)).rejects.toMatchObject({ code: "client_validation" });
   }
   expect(fetch).not.toHaveBeenCalled();
-  await expect(client.shortenLink(original)).rejects.toBeInstanceOf(ShortLinkError);
+  await expect(client.shortenLink(original)).rejects.toMatchObject({ reason: "mismatch" });
 });
 
 it("cancels an unavailable response body", async () => {

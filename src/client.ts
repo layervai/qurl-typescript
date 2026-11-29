@@ -1406,7 +1406,7 @@ export class QURLClient {
       options,
     );
     const expected = origin + "/#s1." + (await shortLinkFingerprint(qurlLink));
-    if (result?.qurl_link !== expected) throw new ShortLinkError();
+    if (result?.qurl_link !== expected) throw new ShortLinkError("mismatch");
     return result.qurl_link;
   }
 
