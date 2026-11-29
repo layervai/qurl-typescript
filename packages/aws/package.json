@@ -54,16 +54,16 @@
     "build": "node -e 'require(\"node:fs\").rmSync(\"dist\", {recursive:true, force:true})' && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node -e 'require(\"node:fs\").writeFileSync(\"dist/cjs/package.json\", JSON.stringify({type:\"commonjs\"}))'"
   },
   "peerDependencies": {
-    "@layervai/qurl": "^4.0.0",
-    "@aws-sdk/client-ssm": "^3.1036.0",
+    "@aws-sdk/client-kms": "^3.1036.0",
     "@aws-sdk/client-secrets-manager": "^3.1036.0",
-    "@aws-sdk/client-kms": "^3.1036.0"
+    "@aws-sdk/client-ssm": "^3.1036.0",
+    "@layervai/qurl": "^4.0.0"
   },
   "devDependencies": {
-    "@layervai/qurl": "file:../..",
-    "@aws-sdk/client-ssm": "3.1163.0",
+    "@aws-sdk/client-kms": "3.1166.0",
     "@aws-sdk/client-secrets-manager": "3.1166.0",
-    "@aws-sdk/client-kms": "3.1161.0"
+    "@aws-sdk/client-ssm": "3.1163.0",
+    "@layervai/qurl": "file:../.."
   },
   "main": "./dist/cjs/index.js",
   "repository": {
