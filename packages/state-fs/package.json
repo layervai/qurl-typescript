@@ -16,7 +16,7 @@
   ],
   "scripts": {
     "install": "node-gyp-build",
-    "prebuild": "prebuildify --napi --tag-libc"
+    "prebuild": "npm_config_nodedir=\"$(node -p 'require(\"node:path\").resolve(process.execPath, \"../..\")')\" prebuildify --napi --tag-libc"
   },
   "dependencies": {
     "node-gyp-build": "4.8.4"
