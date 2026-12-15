@@ -72,7 +72,6 @@
     "@typescript-eslint/parser": "^8.58.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "eslint": "^10.4.1",
-    "node-gyp": "^12.2.0",
     "prebuildify": "^6.0.1",
     "prettier": "^3.8.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
@@ -93,10 +92,5 @@
   ],
   "optionalDependencies": {
     "@layervai/qurl-state-fs": "4.4.0"
-  },
-  "overrides": {
-    "node-gyp": {
-      "tar": "^8.1.5"
-    }
   }
 }
