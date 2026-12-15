@@ -22,6 +22,13 @@
   Check that the value is defined before parsing or formatting it. An omitted
   value does not imply an unlimited lifetime. Runtime responses are unchanged.
 
+## [4.4.1](https://github.com/layervai/qurl-typescript/compare/qurl-v4.4.0...qurl-v4.4.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps-dev:** secure native builds and restore clean installs across npm versions ([#386](https://github.com/layervai/qurl-typescript/issues/386)) ([dbabdfc](https://github.com/layervai/qurl-typescript/commit/dbabdfc565443afbbefb0b43852944742caf80fe))
+
 ## [4.4.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.3.1...qurl-v4.4.0) (2026-11-29)
 
 
