@@ -93,5 +93,10 @@
   ],
   "optionalDependencies": {
     "@layervai/qurl-state-fs": "4.4.0"
+  },
+  "overrides": {
+    "node-gyp": {
+      "tar": "^8.1.5"
+    }
   }
 }
