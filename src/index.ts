@@ -191,3 +191,5 @@ export { getResponseMetadata } from "./response-metadata.js";
 export type { ResponseMetadata } from "./response-metadata.js";
 
 export { ShortLinkError } from "./short-link.js";
+
+export { hasIssuerPins, verifyManagedIssuance, type VerifyMLDSA65 } from "./issuer.js";

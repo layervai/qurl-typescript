@@ -1409,6 +1409,9 @@ export interface RequestOptions {
 
 /** Client configuration options. */
 export interface ClientOptions {
+  /** Verify managed issuance locally with both pinned keys. Supply an ML-DSA-65 verifier.
+   * Proof-enabled batches with an idempotency key accept at most 25 items. */
+  verifyMLDSA65?: import("./issuer.js").VerifyMLDSA65;
   /** API key (required). */
   apiKey: string;
   /** Base URL. Defaults to https://api.layerv.ai */

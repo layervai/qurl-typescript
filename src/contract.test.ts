@@ -1062,6 +1062,7 @@ const INTERNAL_HELPERS: ReadonlySet<string> = new Set([
   "request",
   "requestNoContent",
   "rawRequest",
+  "checkIssuance",
   "maskKey",
   "log",
   "parseError",
