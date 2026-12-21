@@ -116,6 +116,7 @@ import {
 import { copyResponseMetadata, withResponseMetadata } from "./response-metadata.js";
 import { stripTrailingSlashes } from "./internal.js";
 import { VERSION } from "./version.js";
+import { hasIssuerPins, verifyManagedIssuance, type VerifyMLDSA65 } from "./issuer.js";
 import { ShareLink } from "./share.js";
 import {
   MAX_AUTO_PAGINATION_PAGES,
@@ -665,6 +666,7 @@ function pageFromMeta<T extends Record<string, unknown>>(
 /** qURL API client. */
 export class QURLClient {
   private readonly baseUrl: string;
+  private readonly issuerVerifier: VerifyMLDSA65 | undefined;
   private readonly apiKey: string;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly maxRetries: number;
@@ -736,6 +738,7 @@ export class QURLClient {
       }
     }
     this.baseUrl = rawBaseUrl;
+    this.issuerVerifier = hasIssuerPins(rawBaseUrl) ? options.verifyMLDSA65 : undefined;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     // Clamp `maxRetries` to a non-negative integer. Negative values
     // would skip the loop entirely (zero attempts, not just zero
@@ -1545,11 +1548,23 @@ export class QURLClient {
     // from the envelope and propagate it into the returned
     // BatchCreateOutput — consumers filing support tickets on partial
     // or total batch failures need the correlation ID.
-    const response = await this.rawRequest<BatchCreateOutput>("POST", "/v1/qurls/batch", input, {
-      passthroughStatuses: BATCH_PASSTHROUGH_STATUSES,
-      requestOptions: options,
-    });
+    const response = await this.rawRequest<BatchCreateOutput>(
+      "POST",
+      "/v1/qurls/batch",
+      this.issuerVerifier
+        ? { ...input, items: input.items.map((item) => ({ ...item, include_issuer_proof: true })) }
+        : input,
+      {
+        passthroughStatuses: BATCH_PASSTHROUGH_STATUSES,
+        requestOptions: options,
+      },
+    );
     const result = this.validateBatchCreateResponse(response, input.items.length);
+    if (this.issuerVerifier) {
+      for (const item of result.results) {
+        if (item.success) await this.checkIssuance(item);
+      }
+    }
     // Attach the server request_id from the envelope meta without
     // mutating `result` (which is the parsed JSON body). Mirrors the
     // non-mutating style used elsewhere (e.g. `mapQurlsField`). In the
@@ -3449,6 +3464,18 @@ export class QURLClient {
 
   // --- Internal HTTP plumbing ---
 
+  private async checkIssuance(data: unknown, expected?: string): Promise<void> {
+    if (!this.issuerVerifier) return;
+    try {
+      await verifyManagedIssuance(this.baseUrl, data, this.issuerVerifier, expected);
+      delete (data as Record<string, unknown>).issuer_proof_v1;
+    } catch {
+      throw unexpectedResponseError(
+        "Issuer proof verification failed. Check issuance before retrying.",
+      );
+    }
+  }
+
   private async request<T>(
     method: HttpMethod,
     path: string,
@@ -3456,6 +3483,10 @@ export class QURLClient {
     requestOptions?: RequestOptions,
     retry = true,
   ): Promise<T> {
+    const resource =
+      /^\/v1\/(?:resources\/([^/]+)\/(?:qurls|share)|qurls\/([^/]+)\/mint_link)$/.exec(path);
+    const verify = this.issuerVerifier && method === "POST" && (path === "/v1/qurls" || resource);
+    if (verify) body = { ...(body as object), include_issuer_proof: true };
     // List methods call rawRequest directly so 204 can degrade to an empty page.
     // Body-returning endpoints declare 200 JSON today, so this path fails closed.
     const {
@@ -3470,6 +3501,11 @@ export class QURLClient {
         `Unexpected 204 No Content from ${method} ${path}; expected response body`,
       );
     }
+    if (verify)
+      await this.checkIssuance(
+        data,
+        resource ? decodeURIComponent(resource[1] ?? resource[2]) : undefined,
+      );
     return withEnvelopeMetadata(data, meta);
   }
 
