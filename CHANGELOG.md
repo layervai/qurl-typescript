@@ -22,6 +22,13 @@
   Check that the value is defined before parsing or formatting it. An omitted
   value does not imply an unlimited lifetime. Runtime responses are unchanged.
 
+## [4.5.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.4.1...qurl-v4.5.0) (2026-12-21)
+
+
+### Features
+
+* verify managed link issuance with pinned ML-DSA-65 and ECDSA keys ([#389](https://github.com/layervai/qurl-typescript/issues/389)) ([4b4ec6a](https://github.com/layervai/qurl-typescript/commit/4b4ec6ae575acab6851f8279d5580d9bf8bc42ac))
+
 ## [4.4.1](https://github.com/layervai/qurl-typescript/compare/qurl-v4.4.0...qurl-v4.4.1) (2026-12-15)
 
 
