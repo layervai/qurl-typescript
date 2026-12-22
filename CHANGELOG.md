@@ -22,6 +22,13 @@
   Check that the value is defined before parsing or formatting it. An omitted
   value does not imply an unlimited lifetime. Runtime responses are unchanged.
 
+## [4.6.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.5.0...qurl-v4.6.0) (2026-12-22)
+
+
+### Features
+
+* verify delegated batch links before returning terminal results ([#391](https://github.com/layervai/qurl-typescript/issues/391)) ([12575ce](https://github.com/layervai/qurl-typescript/commit/12575ce58c5d66f2d4eb523cc3c7a1c4ce23875c))
+
 ## [4.5.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.4.1...qurl-v4.5.0) (2026-12-21)
 
 
