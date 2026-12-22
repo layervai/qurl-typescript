@@ -1693,7 +1693,7 @@ export class QURLClient {
 
     const response = await this.rawRequest<unknown>(
       "GET",
-      `/v1/delegated-qurl-batches/${encodeURIComponent(batchId)}`,
+      `/v1/delegated-qurl-batches/${encodeURIComponent(batchId)}${this.issuerVerifier ? "?include_issuer_proof=true" : ""}`,
       undefined,
       {
         passthroughStatuses: DELEGATED_BATCH_PASSTHROUGH_STATUSES,
@@ -1768,6 +1768,13 @@ export class QURLClient {
         status,
         requestId,
       );
+      if (this.issuerVerifier && Array.isArray(data.results)) {
+        // Validate the raw rows before the sanitized result leaves the SDK.
+        // Never return a partially verified batch. Keep IDs for cleanup below.
+        for (const row of data.results) {
+          if (row.status === "succeeded") await this.checkIssuance(row.qurl);
+        }
+      }
     } catch (error) {
       const partialQurlIds = Array.isArray(data.results)
         ? [
