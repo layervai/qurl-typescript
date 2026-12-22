@@ -532,6 +532,41 @@ describe("delegated qURL batches", () => {
     ).resolves.toMatchObject({ status: "succeeded", results: [{ status: "succeeded" }] });
   });
 
+  it("withholds managed terminal links when a proof is absent and preserves cleanup IDs", async () => {
+    const body = pendingBody({
+      status: "succeeded",
+      item_count: 1,
+      completed_at: "2026-09-07T12:00:01Z",
+      results: [
+        {
+          index: 0,
+          status: "succeeded",
+          qurl: {
+            qurl_id: QURL_ID,
+            qurl_link: "https://links.test/#secret",
+            expires_at: "2026-09-07T13:00:00Z",
+          },
+        },
+      ],
+    });
+    const fetch = mockFetch({ status: 200, body });
+    const client = new QURLClient({
+      apiKey: "test",
+      baseUrl: "https://api.layerv.xyz",
+      fetch,
+      verifyMLDSA65: () => true,
+    });
+    await expect(client.getDelegatedQurlBatch(BATCH_ID)).rejects.toMatchObject({
+      code: ERROR_CODE_UNEXPECTED_RESPONSE,
+      partialQurlIds: [QURL_ID],
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("?include_issuer_proof=true"),
+      expect.anything(),
+    );
+  });
+
   it.each([
     [
       "duplicate bearer data",
