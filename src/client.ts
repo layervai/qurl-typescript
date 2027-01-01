@@ -966,7 +966,7 @@ export class QURLClient {
     // Bounded by MAX_AUTO_PAGINATION_PAGES, so pathological cursor streams
     // cannot grow this set without limit.
     const seenCursors = new Set<string>();
-    do {
+    while (true) {
       pageCount += 1;
       const page = await loadPage({ ...input, cursor } as TInput);
       for (const item of itemsFromPage(page)) {
@@ -992,7 +992,7 @@ export class QURLClient {
           { requestId: page.request_id },
         );
       }
-    } while (cursor);
+    }
   }
 
   // --- Portal API (mirrors qurl-go: ProtectURL → CreatePortal → EnterPortal) ---
