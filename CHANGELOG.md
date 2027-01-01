@@ -22,6 +22,13 @@
   Check that the value is defined before parsing or formatting it. An omitted
   value does not imply an unlimited lifetime. Runtime responses are unchanged.
 
+## [4.6.1](https://github.com/layervai/qurl-typescript/compare/qurl-v4.6.0...qurl-v4.6.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** patch Vite and minimatch and simplify pagination ([#395](https://github.com/layervai/qurl-typescript/issues/395)) ([fdb8af6](https://github.com/layervai/qurl-typescript/commit/fdb8af69dd28763f4a20143402d806c720a7e1da))
+
 ## [4.6.0](https://github.com/layervai/qurl-typescript/compare/qurl-v4.5.0...qurl-v4.6.0) (2026-12-22)
 
 
